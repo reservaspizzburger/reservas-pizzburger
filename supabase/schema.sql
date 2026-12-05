@@ -179,7 +179,9 @@ insert into pzb.config (clave, valor) values
   ('privacidad', ''),
   ('diasAntelacion', '60'),
   ('minutosAntelacion', '60'),
-  ('maxPersonasWeb', '10')
+  ('maxPersonasWeb', '10'),
+  ('cierreHoyComidas', '14:00'),
+  ('cierreHoyCenas', '20:00')
 on conflict (clave) do nothing;
 
 -- El aviso al restaurante de cada reserva ya no existe
@@ -376,9 +378,13 @@ returns table (servicio text, hora text, mesa text) language plpgsql stable as $
 declare s pzb.servicios; h text; v_ini int; v_m text;
   es_hoy boolean := f = pzb.hoy();
   ahora_min int := pzb.minutos(to_char(pzb.ahora(), 'HH24:MI'));
+  v_cierre text;
 begin
   for s in select * from pzb.servicios order by orden, servicio loop
     if not pzb.abierto(s, f) then continue; end if;
+    -- Hora límite para reservar por la web el mismo día (config «cierreHoy<Servicio>»; vacío = sin límite)
+    v_cierre := pzb.cfg('cierreHoy' || s.servicio);
+    if es_hoy and v_cierre ~ '^\d{1,2}:\d{2}$' and ahora_min >= pzb.minutos(v_cierre) then continue; end if;
     foreach h in array s.horas loop
       v_ini := pzb.minutos(h);
       if es_hoy and v_ini < ahora_min + coalesce(antelacion, 0) then continue; end if;
@@ -776,7 +782,7 @@ create or replace function pzb.panel_guardar_config(p jsonb, p_rol text) returns
 declare k text; v text;
   permitidas text[] := array['nombre', 'subtitulo', 'logo', 'telefono', 'direccion', 'emailRestaurante', 'urlPublica',
     'asuntoConfirmacion', 'textoConfirmacion', 'textoRecordatorio', 'condiciones', 'privacidad',
-    'diasAntelacion', 'minutosAntelacion', 'maxPersonasWeb'];
+    'diasAntelacion', 'minutosAntelacion', 'maxPersonasWeb', 'cierreHoyComidas', 'cierreHoyCenas'];
 begin
   for k, v in select key, value from jsonb_each_text(coalesce(p -> 'config', '{}')) loop
     if not (k = any (permitidas)) then continue; end if;
@@ -785,6 +791,7 @@ begin
     if k = 'emailRestaurante' and v <> '' and not pzb.email_ok(v) then raise exception 'El correo del restaurante no es válido'; end if;
     if k = 'urlPublica' and v <> '' and v not like 'https://%' then raise exception 'La dirección de la página de reservas debe empezar por https://'; end if;
     if k in ('diasAntelacion', 'minutosAntelacion', 'maxPersonasWeb') and v !~ '^\d{1,4}$' then raise exception 'Revisa el número de «%»', k; end if;
+    if k in ('cierreHoyComidas', 'cierreHoyCenas') and v <> '' and v !~ '^([01]?\d|2[0-3]):[0-5]\d$' then raise exception 'Revisa la hora de «%»', k; end if;
     insert into pzb.config (clave, valor) values (k, v) on conflict (clave) do update set valor = excluded.valor;
   end loop;
   perform pzb.auditar('', 'Personalización guardada', '', '', 'panel (' || p_rol || ')');

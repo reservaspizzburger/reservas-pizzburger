@@ -145,9 +145,17 @@ insert into pzb.mesas (mesa, activa, capacidad, minimo, forma, x, y, zona, grupo
 on conflict (mesa) do nothing;
 
 insert into pzb.servicios (servicio, activo, dias, horas, duracion, capacidad, orden) values
-  ('Cenas', true, '{0,3,4,5,6}', '{20:00,20:30,21:00,21:30,22:00,22:30}', 90, 40, 1),
-  ('Comidas', false, '{0,6}', '{13:00,13:30,14:00,14:30,15:00}', 90, 40, 2)
+  ('Comidas', false, '{0,6}', '{13:00,13:30,14:00,14:30,15:00}', 90, 40, 1),
+  ('Cenas', true, '{0,3,4,5,6}', '{20:00,20:30,21:00,21:30,22:00,22:30}', 90, 40, 2)
 on conflict (servicio) do nothing;
+
+-- Una sola vez (5 dic 2026): Comidas antes que Cenas. Después el orden se cambia desde el panel.
+do $$ begin
+  if not exists (select 1 from pzb.config where clave = 'ordenComidasPrimero') then
+    update pzb.servicios set orden = case servicio when 'Comidas' then 1 when 'Cenas' then 2 else orden end;
+    insert into pzb.config (clave, valor) values ('ordenComidasPrimero', '1');
+  end if;
+end $$;
 
 insert into pzb.aperturas (fecha, valores) values
   ('2026-01-05', '{"comidas":false,"cenas":true}'), ('2026-01-06', '{"comidas":false,"cenas":true}'),
